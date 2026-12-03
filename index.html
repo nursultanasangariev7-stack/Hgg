@@ -1,0 +1,2533 @@
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Хроники Эльдории — Кристальный Каньон</title>
+    <!-- Three.js r128 через CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;500;600;700&display=swap');
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0b1120;
+            font-family: 'Inter', sans-serif;
+            color: #f8fafc;
+        }
+
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+        }
+
+        /* 2D-проекции полосок здоровья врагов и всплывающего урона */
+        #world-ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 2;
+            overflow: hidden;
+        }
+
+        .enemy-hp-container {
+            position: absolute;
+            transform: translate(-50%, -100%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: opacity 0.2s;
+        }
+
+        .enemy-name {
+            font-size: 11px;
+            font-weight: 700;
+            text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+            margin-bottom: 3px;
+            letter-spacing: 0.4px;
+            color: #e2e8f0;
+        }
+
+        .enemy-hp-bar-bg {
+            width: 68px;
+            height: 6px;
+            background: rgba(15, 23, 42, 0.85);
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            border-radius: 4px;
+            overflow: hidden;
+        }
+
+        .enemy-hp-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ef4444, #f97316);
+            width: 100%;
+            transition: width 0.1s ease-out;
+        }
+
+        .boss-hp .enemy-hp-bar-bg {
+            width: 120px;
+            height: 9px;
+            border-color: #fbbf24;
+        }
+
+        .boss-hp .enemy-name {
+            color: #fde047;
+            font-size: 13px;
+        }
+
+        .floating-text {
+            position: absolute;
+            font-weight: 800;
+            font-size: 18px;
+            text-shadow: 0 2px 5px rgba(0, 0, 0, 0.95);
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            animation: floatUp 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes floatUp {
+            0% { opacity: 1; transform: translate(-50%, -50%) scale(0.75); }
+            25% { transform: translate(-50%, -85%) scale(1.15); }
+            100% { opacity: 0; transform: translate(-50%, -165%) scale(0.95); }
+        }
+
+        /* Игровой HUD */
+        #hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 5;
+            display: none;
+        }
+
+        .player-stats-panel {
+            position: absolute;
+            top: 14px;
+            left: 14px;
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            border-radius: 14px;
+            padding: 12px 16px;
+            width: 265px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+            pointer-events: auto;
+        }
+
+        .player-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+
+        .level-badge {
+            background: linear-gradient(135deg, #f59e0b, #ea580c);
+            color: #fff;
+            font-weight: 800;
+            font-size: 12px;
+            padding: 3px 9px;
+            border-radius: 7px;
+            box-shadow: 0 2px 8px rgba(245, 158, 11, 0.45);
+        }
+
+        .gold-counter {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-weight: 700;
+            font-size: 14px;
+            color: #fbbf24;
+        }
+
+        .stat-bar-group {
+            margin-bottom: 7px;
+        }
+
+        .stat-bar-label {
+            display: flex;
+            justify-content: space-between;
+            font-size: 11px;
+            font-weight: 600;
+            margin-bottom: 3px;
+            color: #cbd5e1;
+        }
+
+        .bar-track {
+            width: 100%;
+            height: 9px;
+            background: rgba(2, 6, 23, 0.7);
+            border-radius: 5px;
+            overflow: hidden;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .bar-fill-hp {
+            height: 100%;
+            background: linear-gradient(90deg, #dc2626, #f97316);
+            width: 100%;
+            transition: width 0.15s ease-out;
+        }
+
+        .bar-fill-stamina {
+            height: 100%;
+            background: linear-gradient(90deg, #0284c7, #38bdf8);
+            width: 100%;
+            transition: width 0.1s linear;
+        }
+
+        .bar-fill-xp {
+            height: 100%;
+            background: linear-gradient(90deg, #14b8a6, #2dd4bf);
+            width: 0%;
+            transition: width 0.2s ease-out;
+        }
+
+        /* Правый верхний угол: радар и задание */
+        .top-right-panel {
+            position: absolute;
+            top: 14px;
+            right: 14px;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 10px;
+        }
+
+        .minimap-container {
+            width: 136px;
+            height: 136px;
+            border-radius: 50%;
+            background: rgba(15, 23, 42, 0.85);
+            border: 2px solid rgba(45, 212, 191, 0.55);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+            overflow: hidden;
+            position: relative;
+        }
+
+        #minimap-canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .quest-tracker {
+            background: rgba(15, 23, 42, 0.82);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(45, 212, 191, 0.35);
+            border-radius: 12px;
+            padding: 10px 13px;
+            width: 245px;
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+        }
+
+        .quest-title {
+            font-family: 'Cinzel', serif;
+            font-size: 13px;
+            font-weight: 800;
+            color: #5eead4;
+            margin-bottom: 6px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .quest-obj {
+            font-size: 12px;
+            color: #e2e8f0;
+            margin-bottom: 4px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .quest-obj.completed {
+            color: #4ade80;
+            text-decoration: line-through;
+        }
+
+        /* Подсказка взаимодействия */
+        #interact-prompt {
+            position: absolute;
+            bottom: 105px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.92);
+            border: 1px solid #2dd4bf;
+            color: #ccfbf1;
+            padding: 8px 18px;
+            border-radius: 20px;
+            font-size: 13px;
+            font-weight: 600;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.6);
+            display: none;
+            animation: pulsePrompt 1.5s infinite;
+        }
+
+        @keyframes pulsePrompt {
+            0%, 100% { transform: translateX(-50%) scale(1); }
+            50% { transform: translateX(-50%) scale(1.04); }
+        }
+
+        /* Нижняя панель умений */
+        .action-bar {
+            position: absolute;
+            bottom: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 10px;
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(10px);
+            padding: 8px 12px;
+            border-radius: 16px;
+            border: 1px solid rgba(148, 163, 184, 0.25);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.55);
+            pointer-events: auto;
+        }
+
+        .skill-slot {
+            width: 54px;
+            height: 54px;
+            background: linear-gradient(145deg, #1e293b, #0f172a);
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            border-radius: 12px;
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: transform 0.1s, border-color 0.2s;
+            overflow: hidden;
+        }
+
+        .skill-slot:hover {
+            border-color: #f59e0b;
+            transform: translateY(-2px);
+        }
+
+        .skill-slot:active {
+            transform: scale(0.94);
+        }
+
+        .skill-icon {
+            font-size: 22px;
+            line-height: 1;
+        }
+
+        .skill-key {
+            position: absolute;
+            top: 3px;
+            left: 5px;
+            font-size: 10px;
+            font-weight: 700;
+            color: #94a3b8;
+        }
+
+        .skill-count {
+            position: absolute;
+            bottom: 3px;
+            right: 5px;
+            font-size: 11px;
+            font-weight: 800;
+            color: #38bdf8;
+        }
+
+        .cooldown-overlay {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 0%;
+            background: rgba(2, 6, 23, 0.76);
+            transition: height 0.05s linear;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 700;
+            color: #fff;
+        }
+
+        /* Окно диалога */
+        #dialog-box {
+            position: absolute;
+            bottom: 105px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 90%;
+            max-width: 520px;
+            background: rgba(15, 23, 42, 0.95);
+            border: 2px solid #2dd4bf;
+            border-radius: 16px;
+            padding: 18px 22px;
+            box-shadow: 0 15px 35px rgba(0, 0, 0, 0.8);
+            display: none;
+            pointer-events: auto;
+            z-index: 15;
+        }
+
+        .dialog-speaker {
+            font-family: 'Cinzel', serif;
+            font-size: 16px;
+            font-weight: 800;
+            color: #5eead4;
+            margin-bottom: 8px;
+        }
+
+        .dialog-text {
+            font-size: 14px;
+            line-height: 1.5;
+            color: #e2e8f0;
+            margin-bottom: 14px;
+        }
+
+        .dialog-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+
+        /* Модальные окна */
+        .modal-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(9, 13, 22, 0.84);
+            backdrop-filter: blur(8px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+            pointer-events: auto;
+        }
+
+        .modal-card {
+            background: linear-gradient(160deg, #1e293b, #0f172a);
+            border: 1px solid rgba(45, 212, 191, 0.4);
+            border-radius: 18px;
+            padding: 26px 30px;
+            max-width: 480px;
+            width: 92%;
+            text-align: center;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85);
+        }
+
+        .game-title {
+            font-family: 'Cinzel', serif;
+            font-size: 28px;
+            font-weight: 800;
+            background: linear-gradient(to right, #fde047, #fb923c);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+        }
+
+        .subtitle {
+            font-size: 14px;
+            color: #94a3b8;
+            margin-bottom: 18px;
+            line-height: 1.5;
+        }
+
+        .controls-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            text-align: left;
+            background: rgba(2, 6, 23, 0.45);
+            padding: 12px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            font-size: 12px;
+            color: #cbd5e1;
+        }
+
+        .controls-grid span b {
+            color: #5eead4;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #f59e0b, #ea580c);
+            color: #fff;
+            border: none;
+            padding: 12px 26px;
+            font-size: 15px;
+            font-weight: 700;
+            border-radius: 12px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(245, 158, 11, 0.4);
+            transition: transform 0.15s, filter 0.15s;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            filter: brightness(1.1);
+        }
+
+        .btn-secondary {
+            background: #334155;
+            color: #f8fafc;
+            border: 1px solid #475569;
+            padding: 9px 18px;
+            font-size: 13px;
+            font-weight: 600;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+
+        .upgrade-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(15, 23, 42, 0.75);
+            padding: 12px 14px;
+            border-radius: 12px;
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            margin-bottom: 10px;
+            text-align: left;
+        }
+
+        .upgrade-info h4 {
+            font-size: 14px;
+            color: #f8fafc;
+            margin-bottom: 3px;
+        }
+
+        .upgrade-info p {
+            font-size: 12px;
+            color: #94a3b8;
+        }
+
+        /* Уведомление сверху по центру */
+        #toast-banner {
+            position: absolute;
+            top: 85px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: linear-gradient(90deg, rgba(15,23,42,0.9), rgba(30,41,59,0.95), rgba(15,23,42,0.9));
+            border-top: 1px solid #f59e0b;
+            border-bottom: 1px solid #f59e0b;
+            color: #fde047;
+            padding: 8px 28px;
+            font-family: 'Cinzel', serif;
+            font-size: 15px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+            z-index: 12;
+            white-space: nowrap;
+        }
+
+        /* Мобильные сенсорные кнопки управления */
+        #mobile-controls {
+            display: none;
+            position: absolute;
+            bottom: 88px;
+            left: 16px;
+            right: 16px;
+            justify-content: space-between;
+            align-items: flex-end;
+            pointer-events: none;
+            z-index: 8;
+        }
+
+        .joystick-zone {
+            width: 122px;
+            height: 122px;
+            background: rgba(15, 23, 42, 0.55);
+            border: 2px solid rgba(45, 212, 191, 0.5);
+            border-radius: 50%;
+            position: relative;
+            pointer-events: auto;
+            touch-action: none;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+        }
+
+        .joystick-knob {
+            width: 48px;
+            height: 48px;
+            background: radial-gradient(circle at 30% 30%, #5eead4, #0d9488);
+            border-radius: 50%;
+            position: absolute;
+            top: 35px;
+            left: 35px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+        }
+
+        .mobile-action-cluster {
+            position: relative;
+            width: 148px;
+            height: 148px;
+            pointer-events: none;
+        }
+
+        .mob-btn {
+            position: absolute;
+            border-radius: 50%;
+            background: rgba(15, 23, 42, 0.84);
+            border: 2px solid rgba(251, 191, 36, 0.65);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            pointer-events: auto;
+            touch-action: manipulation;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+            transition: transform 0.08s, background 0.1s;
+        }
+
+        .mob-btn:active {
+            transform: scale(0.9);
+            background: rgba(245, 158, 11, 0.5);
+        }
+
+        .mob-btn-attack {
+            width: 74px;
+            height: 74px;
+            right: 0;
+            bottom: 0;
+            font-size: 30px;
+            background: linear-gradient(145deg, rgba(234, 88, 12, 0.88), rgba(154, 52, 18, 0.92));
+            border-color: #fdba74;
+        }
+
+        .mob-btn-whirl {
+            width: 52px;
+            height: 52px;
+            right: 84px;
+            bottom: 6px;
+            font-size: 22px;
+        }
+
+        .mob-btn-dash {
+            width: 52px;
+            height: 52px;
+            right: 6px;
+            bottom: 84px;
+            font-size: 22px;
+        }
+
+        .mob-btn-interact {
+            width: 54px;
+            height: 54px;
+            right: 74px;
+            bottom: 74px;
+            font-size: 22px;
+            background: linear-gradient(145deg, #0d9488, #115e59);
+            border-color: #5eead4;
+            display: none;
+            animation: pulseMobInteract 1.2s infinite;
+        }
+
+        @keyframes pulseMobInteract {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.08); }
+        }
+
+        @media (max-width: 900px), (pointer: coarse) {
+            .player-stats-panel { width: 192px; padding: 8px 10px; top: 10px; left: 10px; }
+            .top-right-panel { top: 10px; right: 10px; gap: 8px; }
+            .minimap-container { width: 94px; height: 94px; }
+            .quest-tracker { width: 185px; padding: 8px 10px; font-size: 11px; }
+            .action-bar { bottom: 10px; padding: 6px 10px; gap: 8px; }
+            .skill-slot { width: 48px; height: 48px; }
+            .skill-key { display: none; }
+            #interact-prompt { bottom: 245px; font-size: 12px; padding: 6px 12px; }
+            #dialog-box { bottom: 175px; padding: 14px 16px; }
+            #mobile-controls { display: flex; }
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="game-canvas"></canvas>
+    <div id="world-ui-layer"></div>
+    <div id="toast-banner">НОВЫЙ УРОВЕНЬ!</div>
+
+    <!-- Интерфейс игрока (HUD) -->
+    <div id="hud">
+        <div class="player-stats-panel">
+            <div class="player-header">
+                <span class="level-badge" id="hud-level">Ур. 1</span>
+                <span class="gold-counter">🪙 <span id="hud-gold">20</span></span>
+            </div>
+
+            <div class="stat-bar-group">
+                <div class="stat-bar-label">
+                    <span>Здоровье (HP)</span>
+                    <span id="hud-hp-text">100 / 100</span>
+                </div>
+                <div class="bar-track">
+                    <div class="bar-fill-hp" id="hud-hp-bar"></div>
+                </div>
+            </div>
+
+            <div class="stat-bar-group">
+                <div class="stat-bar-label">
+                    <span>Выносливость</span>
+                    <span id="hud-stamina-text">100%</span>
+                </div>
+                <div class="bar-track">
+                    <div class="bar-fill-stamina" id="hud-stamina-bar"></div>
+                </div>
+            </div>
+
+            <div class="stat-bar-group" style="margin-bottom: 0;">
+                <div class="stat-bar-label">
+                    <span>Опыт (XP)</span>
+                    <span id="hud-xp-text">0 / 100</span>
+                </div>
+                <div class="bar-track" style="height: 6px;">
+                    <div class="bar-fill-xp" id="hud-xp-bar"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="top-right-panel">
+            <div class="minimap-container">
+                <canvas id="minimap-canvas" width="140" height="140"></canvas>
+            </div>
+            <div class="quest-tracker">
+                <div class="quest-title">📜 Завет Хранителя</div>
+                <div id="quest-objectives">
+                    <div class="quest-obj">Поговорить с Хранителем</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="interact-prompt">Нажмите [F] для взаимодействия</div>
+
+        <div id="dialog-box">
+            <div class="dialog-speaker" id="dialog-speaker">Хранитель Алдорин</div>
+            <div class="dialog-text" id="dialog-text">...</div>
+            <div class="dialog-actions">
+                <button class="btn-primary" id="dialog-btn" onclick="closeDialog()">Понятно</button>
+            </div>
+        </div>
+
+        <!-- Сенсорное управление для смартфона -->
+        <div id="mobile-controls">
+            <div class="joystick-zone" id="joystick-zone">
+                <div class="joystick-knob" id="joystick-knob"></div>
+            </div>
+            <div class="mobile-action-cluster">
+                <button class="mob-btn mob-btn-interact" id="mob-btn-interact" onclick="handleInteract()" aria-label="Действие">✋</button>
+                <button class="mob-btn mob-btn-dash" onclick="triggerDash()" aria-label="Рывок">💨</button>
+                <button class="mob-btn mob-btn-whirl" onclick="triggerWhirlwind()" aria-label="Вихрь">🌪️</button>
+                <button class="mob-btn mob-btn-attack" onclick="triggerAttack()" aria-label="Удар мечом">⚔️</button>
+            </div>
+        </div>
+
+        <!-- Панель способностей -->
+        <div class="action-bar">
+            <div class="skill-slot" onclick="triggerAttack()" title="Комбо-удар мечом (ЛКМ / Пробел)">
+                <span class="skill-key">ЛКМ</span>
+                <span class="skill-icon">⚔️</span>
+                <div class="cooldown-overlay" id="cd-attack"></div>
+            </div>
+            <div class="skill-slot" onclick="triggerWhirlwind()" title="Огненный вихрь (1)">
+                <span class="skill-key">1</span>
+                <span class="skill-icon">🌪️</span>
+                <div class="cooldown-overlay" id="cd-whirlwind"></div>
+            </div>
+            <div class="skill-slot" onclick="triggerHeal()" title="Эликсир жизни (2)">
+                <span class="skill-key">2</span>
+                <span class="skill-icon">🧪</span>
+                <span class="skill-count" id="potion-count">3</span>
+                <div class="cooldown-overlay" id="cd-heal"></div>
+            </div>
+            <div class="skill-slot" onclick="triggerDash()" title="Рывок-уклонение (Shift)">
+                <span class="skill-key">Shift</span>
+                <span class="skill-icon">💨</span>
+                <div class="cooldown-overlay" id="cd-dash"></div>
+            </div>
+            <div class="skill-slot" onclick="toggleCharacterMenu()" title="Кузница и броня (C / Tab)">
+                <span class="skill-key">C</span>
+                <span class="skill-icon">🛡️</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Стартовое меню -->
+    <div class="modal-overlay" id="start-screen">
+        <div class="modal-card">
+            <div class="game-title">ХРОНИКИ ЭЛЬДОРИИ</div>
+            <p class="subtitle">Спуститесь в Кристальный Каньон в роли Рыцаря Солнечного Клинка, очистите подземелье от теневых стражей и одолейте Древнего Кристального Стража!</p>
+            <div class="controls-grid">
+                <span><b>Стик / WASD</b> — Бег героя</span>
+                <span><b>Свайп / Мышь</b> — Вращение камеры</span>
+                <span><b>⚔️ / ЛКМ / Пробел</b> — Комбо мечом</span>
+                <span><b>💨 / Shift</b> — Рывок-уклонение</span>
+                <span><b>🌪️ / Клавиша 1</b> — Огненный вихрь</span>
+                <span><b>🧪 / Клавиша 2</b> — Зелье жизни</span>
+                <span><b>✋ / Клавиша F</b> — Монолиты и NPC</span>
+                <span><b>🛡️ / Клавиша C</b> — Кузница и латы</span>
+            </div>
+            <button class="btn-primary" onclick="startGame()">Войти в Каньон</button>
+        </div>
+    </div>
+
+    <!-- Меню прокачки и кузница -->
+    <div class="modal-overlay" id="char-menu" style="display: none;">
+        <div class="modal-card">
+            <div class="game-title" style="font-size: 24px;">РУНИЧЕСКАЯ КУЗНИЦА</div>
+            <p class="subtitle" style="margin-bottom: 14px;">Закаляйте рунический клинок и латы за добытое золото.<br>Ваше золото: <b style="color:#fbbf24;" id="menu-gold">20</b> 🪙</p>
+
+            <div class="upgrade-row">
+                <div class="upgrade-info">
+                    <h4>🔥 Рунический клинок (Ур. <span id="upg-sword-lvl">1</span>)</h4>
+                    <p>Сила удара: <b id="upg-sword-dmg">28</b> (+12 за ур.)</p>
+                </div>
+                <button class="btn-primary" id="btn-upg-sword" onclick="upgradeSword()">50 🪙</button>
+            </div>
+
+            <div class="upgrade-row">
+                <div class="upgrade-info">
+                    <h4>🛡️ Латный доспех (Ур. <span id="upg-armor-lvl">1</span>)</h4>
+                    <p>Макс. HP: <b id="upg-armor-hp">100</b> (+35 за ур.)</p>
+                </div>
+                <button class="btn-primary" id="btn-upg-armor" onclick="upgradeArmor()">50 🪙</button>
+            </div>
+
+            <div class="upgrade-row">
+                <div class="upgrade-info">
+                    <h4>🧪 Эликсир жизни</h4>
+                    <p>Восстанавливает 60% HP (В сумке: <b id="upg-potions">3</b>)</p>
+                </div>
+                <button class="btn-primary" id="btn-buy-potion" onclick="buyPotion()">30 🪙</button>
+            </div>
+
+            <div style="margin-top: 18px; display: flex; justify-content: center;">
+                <button class="btn-secondary" onclick="toggleCharacterMenu()">Вернуться в бой [C]</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Экран поражения -->
+    <div class="modal-overlay" id="gameover-screen" style="display: none;">
+        <div class="modal-card">
+            <div class="game-title" style="background: linear-gradient(to right, #f87171, #ef4444); -webkit-background-clip: text;">РЫЦАРЬ ПОВЕРЖЕН</div>
+            <p class="subtitle">Пламя рунического меча не угасло. Возродитесь у рунического алтаря, сохранив свой уровень и экипировку.</p>
+            <button class="btn-primary" onclick="respawnPlayer()">Возродиться у Алтаря</button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * ============================================================================
+         * ЗВУКОВОЙ СИНТЕЗАТОР WEB AUDIO API
+         * ============================================================================
+         */
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+            }
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+            playTone(freq, endFreq, duration, type = 'sine', vol = 0.14) {
+                if (!this.ctx) return;
+                try {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(Math.max(endFreq, 20), this.ctx.currentTime + duration);
+
+                    gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start();
+                    osc.stop(this.ctx.currentTime + duration);
+                } catch (e) {}
+            }
+            swordSwing(combo = 1) {
+                const base = combo === 2 ? 380 : 300;
+                this.playTone(base, 85, 0.17, 'triangle', 0.15);
+            }
+            hitEnemy() {
+                this.playTone(165, 42, 0.15, 'sawtooth', 0.18);
+            }
+            playerHurt() {
+                this.playTone(105, 38, 0.25, 'square', 0.16);
+            }
+            whirlwind() {
+                this.playTone(210, 620, 0.28, 'sine', 0.15);
+                setTimeout(() => this.playTone(460, 130, 0.26, 'triangle', 0.14), 95);
+            }
+            heal() {
+                this.playTone(360, 740, 0.3, 'sine', 0.14);
+            }
+            coin() {
+                this.playTone(880, 1320, 0.12, 'sine', 0.12);
+                setTimeout(() => this.playTone(1320, 1760, 0.18, 'sine', 0.12), 70);
+            }
+            levelUp() {
+                [440, 554, 659, 880].forEach((n, i) => {
+                    setTimeout(() => this.playTone(n, n * 1.05, 0.25, 'triangle', 0.16), i * 85);
+                });
+            }
+        }
+        const sfx = new SoundFX();
+
+        /**
+         * ============================================================================
+         * СОСТОЯНИЕ ИГРЫ И ПЕРСОНАЖА
+         * ============================================================================
+         */
+        let gameStarted = false;
+        let isPaused = false;
+        let isDead = false;
+        let screenShake = 0;
+
+        const hasThree = typeof THREE !== 'undefined';
+
+        const playerState = {
+            hp: 100,
+            maxHp: 100,
+            stamina: 100,
+            maxStamina: 100,
+            xp: 0,
+            maxXp: 100,
+            level: 1,
+            gold: 20,
+            potions: 3,
+            baseDamage: 28,
+            swordLevel: 1,
+            armorLevel: 1,
+            speed: 9.8,
+            pos: { x: 0, y: 0, z: 22 },
+            rotY: Math.PI,
+            attackCooldown: 0,
+            comboStep: 0,
+            comboResetTimer: 0,
+            whirlwindCooldown: 0,
+            healCooldown: 0,
+            dashCooldown: 0,
+            dashTimer: 0,
+            swingAnimTimer: 0,
+            whirlwindAnimTimer: 0,
+            walkPhase: 0,
+            currentSpeedRatio: 0
+        };
+
+        const questState = {
+            accepted: false,
+            monstersKilled: 0,
+            monstersRequired: 5,
+            bossKilled: false,
+            completed: false
+        };
+
+        const keys = {};
+        let cameraYaw = 0;
+        let cameraPitch = 0.44;
+        let cameraDistance = 12.2;
+        let isMouseDragging = false;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+        let joystickVector = { x: 0, z: 0 };
+
+        let enemies = [];
+        let chests = [];
+        let crystals = [];
+        let particles = [];
+        let obstacles = [];
+        let ambientLights = [];
+        let npcKeeper = null;
+
+        /**
+         * ============================================================================
+         * СЦЕНА THREE.JS, ОСВЕЩЕНИЕ И ПОДЗЕМНЫЙ КРИСТАЛЬНЫЙ КАНЬОН
+         * ============================================================================
+         */
+        let scene, camera, renderer, clock;
+        let playerMesh, torsoGroup, headGroup, capeMesh, capeBasePositions;
+        let leftLegGroup, rightLegGroup, leftArmGroup, rightArmGroup, swordLight, slashArcMesh;
+
+        function init3D() {
+            if (!hasThree) {
+                showToast("Ошибка загрузки Three.js CDN.");
+                return;
+            }
+
+            const canvas = document.getElementById('game-canvas');
+            renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.08;
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x162238);
+            scene.fog = new THREE.FogExp2(0x1b2b48, 0.0145);
+
+            camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.1, 180);
+            clock = new THREE.Clock();
+
+            // Мягкий холодный свет свода пещеры + тёплый отблеск снизу
+            const hemiLight = new THREE.HemisphereLight(0xcbe5ff, 0x3b332b, 0.85);
+            scene.add(hemiLight);
+
+            // Направленный свет из верхних расщелин пещеры с мягкими тенями
+            const dirLight = new THREE.DirectionalLight(0xe0f2fe, 1.15);
+            dirLight.position.set(18, 42, 20);
+            dirLight.castShadow = true;
+            dirLight.shadow.mapSize.width = 2048;
+            dirLight.shadow.mapSize.height = 2048;
+            dirLight.shadow.camera.near = 5;
+            dirLight.shadow.camera.far = 120;
+            const d = 48;
+            dirLight.shadow.camera.left = -d;
+            dirLight.shadow.camera.right = d;
+            dirLight.shadow.camera.top = d;
+            dirLight.shadow.camera.bottom = -d;
+            dirLight.shadow.bias = -0.0005;
+            scene.add(dirLight);
+
+            // Дополнительный холодный контровой свет для объёма граней
+            const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.45);
+            rimLight.position.set(-25, 18, -30);
+            scene.add(rimLight);
+
+            buildCrystalCanyonEnvironment();
+            buildStylizedKnight();
+            spawnKeeperNPC();
+            spawnRunicMonolithsAndCrystals();
+            spawnCanyonEnemies();
+        }
+
+        /**
+         * Построение стилизованного подземного каньона (как на 2-м референсе)
+         */
+        function buildCrystalCanyonEnvironment() {
+            // Ровная песчано-каменная тропа по дну каньона
+            const floorGeo = new THREE.PlaneGeometry(90, 130, 32, 48);
+            const posAttr = floorGeo.attributes.position;
+            for (let i = 0; i < posAttr.count; i++) {
+                const vx = posAttr.getX(i);
+                const vy = posAttr.getY(i); // после поворота станет Z
+                // Лёгкий рельеф у стен каньона, ровная дорога в центре
+                const edgeFactor = Math.max(0, (Math.abs(vx) - 8) / 18);
+                const noise = Math.sin(vx * 0.35) * Math.cos(vy * 0.25) * 0.35 * edgeFactor;
+                posAttr.setZ(i, noise);
+            }
+            floorGeo.computeVertexNormals();
+
+            const floorMat = new THREE.MeshStandardMaterial({
+                color: 0xa6947c,
+                roughness: 0.92,
+                metalness: 0.04
+            });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            // Каменные бордюры и плиты вдоль главной тропы
+            const slabMat = new THREE.MeshStandardMaterial({
+                color: 0x857867,
+                roughness: 0.88,
+                flatShading: true
+            });
+            for (let z = -42; z <= 26; z += 4.2) {
+                const slab = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.7, 0.14, 7), slabMat);
+                slab.position.set(Math.sin(z * 0.12) * 1.4, 0.04, z);
+                slab.rotation.y = z * 0.3;
+                slab.receiveShadow = true;
+                scene.add(slab);
+            }
+
+            // Гранёные (flat-shaded) стены пещеры, скальные выступы и своды в холодных сине-серых и белых тонах
+            const rockBlueMat = new THREE.MeshStandardMaterial({
+                color: 0x6b829e,
+                roughness: 0.78,
+                metalness: 0.08,
+                flatShading: true
+            });
+            const rockWhiteMat = new THREE.MeshStandardMaterial({
+                color: 0xcbd5e1,
+                roughness: 0.72,
+                metalness: 0.05,
+                flatShading: true
+            });
+            const crystalPinkMat = new THREE.MeshStandardMaterial({
+                color: 0xd8b4fe,
+                emissive: 0x6b21a8,
+                emissiveIntensity: 0.18,
+                roughness: 0.35,
+                metalness: 0.2,
+                flatShading: true
+            });
+
+            // Функция деформации икосаэдра в гранёную скалу
+            function createFacetedRock(radius, detail, mat) {
+                const geo = new THREE.IcosahedronGeometry(radius, detail);
+                const p = geo.attributes.position;
+                for (let i = 0; i < p.count; i++) {
+                    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+                    const n = 1 + 0.22 * Math.sin(x * 1.7 + y * 2.3) * Math.cos(z * 1.9);
+                    p.setXYZ(i, x * n, y * n * 1.25, z * n);
+                }
+                geo.computeVertexNormals();
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                return mesh;
+            }
+
+            // Левая и правая стены каньона
+            for (let z = -48; z <= 32; z += 6.5) {
+                const corridorHalfWidth = (z < -26) ? 14.5 : 10.5 + Math.sin(z * 0.18) * 2.2;
+
+                // Левая скальная стена
+                const leftRock = createFacetedRock(5.5 + (Math.abs(z) % 3) * 0.9, 1, (Math.abs(z) % 2 === 0) ? rockBlueMat : rockWhiteMat);
+                leftRock.position.set(-corridorHalfWidth - 2.5, 3.6, z);
+                leftRock.rotation.set(z * 0.2, z * 0.5, 0.2);
+                scene.add(leftRock);
+                obstacles.push({ x: -corridorHalfWidth - 1.5, z: z, radius: 4.2 });
+
+                // Правая скальная стена (чередование белых кварцевых и розово-кристаллических пород как на скриншоте)
+                const rightMat = (Math.abs(z) % 3 === 0) ? crystalPinkMat : rockWhiteMat;
+                const rightRock = createFacetedRock(5.8 + (Math.abs(z + 2) % 3) * 0.8, 1, rightMat);
+                rightRock.position.set(corridorHalfWidth + 2.5, 3.8, z + 1.5);
+                rightRock.rotation.set(-z * 0.15, z * 0.4, -0.2);
+                scene.add(rightRock);
+                obstacles.push({ x: corridorHalfWidth + 1.5, z: z + 1.5, radius: 4.3 });
+
+                // Каменные арки / своды пещеры наверху
+                if (Math.abs(z) % 13 < 6) {
+                    const ceilingArch = createFacetedRock(7.5, 1, rockBlueMat);
+                    ceilingArch.scale.set(2.4, 0.45, 0.9);
+                    ceilingArch.position.set(0, 12.2, z);
+                    scene.add(ceilingArch);
+                }
+
+                // Свисающие сталактиты со сводов
+                for (let s = -1; s <= 1; s += 2) {
+                    const stalactite = new THREE.Mesh(
+                        new THREE.ConeGeometry(0.45 + (Math.abs(z) % 2) * 0.2, 2.4 + (Math.abs(z) % 3) * 0.7, 5),
+                        rockWhiteMat
+                    );
+                    stalactite.rotation.x = Math.PI;
+                    stalactite.position.set(s * (4.5 + (Math.abs(z) % 4)), 10.6, z + 2);
+                    scene.add(stalactite);
+                }
+            }
+
+            // Тупиковые скалы в южном и северном концах каньона
+            for (let x = -16; x <= 16; x += 5.5) {
+                const northWall = createFacetedRock(6.2, 1, rockBlueMat);
+                northWall.position.set(x, 4.2, -52);
+                scene.add(northWall);
+                obstacles.push({ x: x, z: -50, radius: 4.5 });
+
+                const southWall = createFacetedRock(5.8, 1, rockWhiteMat);
+                southWall.position.set(x, 3.8, 34);
+                scene.add(southWall);
+                obstacles.push({ x: x, z: 32, radius: 4.2 });
+            }
+
+            // Биолюминесцентные грибные рощи (изогнутые ножки TubeGeometry + выпуклые шляпки LatheGeometry)
+            buildMushroomClusters();
+        }
+
+        /**
+         * Создание скульптурных грибов с изогнутыми ножками и светящимися шляпками
+         */
+        function buildMushroomClusters() {
+            const stemMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 });
+            const orangeCapMat = new THREE.MeshStandardMaterial({
+                color: 0xf97316,
+                emissive: 0xc2410c,
+                emissiveIntensity: 0.45,
+                roughness: 0.45
+            });
+            const cyanCapMat = new THREE.MeshStandardMaterial({
+                color: 0x2dd4bf,
+                emissive: 0x0f766e,
+                emissiveIntensity: 0.5,
+                roughness: 0.4
+            });
+
+            // Профиль гладкой грибной шляпки через LatheGeometry
+            const capPoints = [
+                new THREE.Vector2(0.0, 0.52),
+                new THREE.Vector2(0.32, 0.48),
+                new THREE.Vector2(0.62, 0.32),
+                new THREE.Vector2(0.78, 0.10),
+                new THREE.Vector2(0.72, 0.02),
+                new THREE.Vector2(0.22, 0.08)
+            ];
+            const capGeo = new THREE.LatheGeometry(capPoints, 14);
+
+            function spawnMushroomCluster(cx, cz, isOrange) {
+                const cluster = new THREE.Group();
+                const count = 4;
+                for (let i = 0; i < count; i++) {
+                    const scale = (i === 0) ? 1.25 : 0.65 + (i * 0.15);
+                    const ox = Math.cos(i * 1.7) * 0.65;
+                    const oz = Math.sin(i * 1.7) * 0.65;
+                    const height = 1.45 * scale;
+                    const leanX = ox * 0.45;
+                    const leanZ = oz * 0.45;
+
+                    // Изогнутая органическая ножка гриба
+                    const curve = new THREE.CatmullRomCurve3([
+                        new THREE.Vector3(ox, 0, oz),
+                        new THREE.Vector3(ox + leanX * 0.4, height * 0.5, oz + leanZ * 0.4),
+                        new THREE.Vector3(ox + leanX, height, oz + leanZ)
+                    ]);
+                    const stemGeo = new THREE.TubeGeometry(curve, 8, 0.09 * scale, 7, false);
+                    const stem = new THREE.Mesh(stemGeo, stemMat);
+                    stem.castShadow = true;
+                    cluster.add(stem);
+
+                    const cap = new THREE.Mesh(capGeo, isOrange ? orangeCapMat : cyanCapMat);
+                    cap.scale.setScalar(scale);
+                    cap.position.set(ox + leanX, height - 0.05 * scale, oz + leanZ);
+                    cap.rotation.set(leanZ * 0.25, i, -leanX * 0.25);
+                    cap.castShadow = true;
+                    cluster.add(cap);
+                }
+
+                cluster.position.set(cx, 0, cz);
+                scene.add(cluster);
+
+                // Мягкий точечный свет от группы грибов
+                const light = new THREE.PointLight(isOrange ? 0xfb923c : 0x2dd4bf, 0.85, 9);
+                light.position.set(cx, 1.8, cz);
+                scene.add(light);
+                ambientLights.push({ light, baseIntensity: 0.85, phase: cx + cz });
+            }
+
+            const locations = [
+                { x: -7.8, z: 16, orange: true },
+                { x: 7.6, z: 11, orange: true },
+                { x: -8.2, z: 4, orange: false },
+                { x: 8.4, z: -3, orange: true },
+                { x: -7.9, z: -12, orange: false },
+                { x: 8.2, z: -19, orange: true },
+                { x: -11.5, z: -31, orange: false },
+                { x: 11.5, z: -33, orange: true }
+            ];
+            locations.forEach(loc => spawnMushroomCluster(loc.x, loc.z, loc.orange));
+        }
+
+        /**
+         * ============================================================================
+         * СКУЛЬПТУРНАЯ МОДЕЛЬ ГЛАВНОГО ГЕРОЯ (РЫЦАРЬ В ЛАТАХ С ПЛАЩОМ И ОГНЕННЫМ МЕЧОМ)
+         * Полное отсутствие кубов — LatheGeometry, ExtrudeGeometry, TubeGeometry, Sphere/Cylinder
+         * ============================================================================
+         */
+        function buildStylizedKnight() {
+            playerMesh = new THREE.Group();
+
+            // PBR-материалы доспехов, кожи, ткани и рунического клинка
+            const steelArmorMat = new THREE.MeshStandardMaterial({
+                color: 0x94a3b8,
+                metalness: 0.72,
+                roughness: 0.28
+            });
+            const darkSteelMat = new THREE.MeshStandardMaterial({
+                color: 0x475569,
+                metalness: 0.78,
+                roughness: 0.34
+            });
+            const goldTrimMat = new THREE.MeshStandardMaterial({
+                color: 0xf59e0b,
+                metalness: 0.85,
+                roughness: 0.22
+            });
+            const leatherMat = new THREE.MeshStandardMaterial({
+                color: 0x6b3a1e,
+                roughness: 0.72,
+                metalness: 0.08
+            });
+            const capeMat = new THREE.MeshStandardMaterial({
+                color: 0xb91c1c,
+                roughness: 0.68,
+                side: THREE.DoubleSide
+            });
+            const fireBladeMat = new THREE.MeshStandardMaterial({
+                color: 0xfef08a,
+                emissive: 0xf97316,
+                emissiveIntensity: 1.45,
+                roughness: 0.15,
+                metalness: 0.3
+            });
+
+            // 1. ТОРС И АНАТОМИЧЕСКАЯ КИРАСА (LatheGeometry + ремни + табард)
+            torsoGroup = new THREE.Group();
+            torsoGroup.position.set(0, 1.02, 0);
+
+            const cuirassProfile = [
+                new THREE.Vector2(0.0, 0.0),
+                new THREE.Vector2(0.24, 0.04),
+                new THREE.Vector2(0.22, 0.22), // талия
+                new THREE.Vector2(0.32, 0.48), // широкая грудная клетка
+                new THREE.Vector2(0.30, 0.64), // плечи
+                new THREE.Vector2(0.14, 0.70), // воротник
+                new THREE.Vector2(0.0, 0.70)
+            ];
+            const cuirassGeo = new THREE.LatheGeometry(cuirassProfile, 16);
+            cuirassGeo.scale(1.12, 1.0, 0.76);
+            const cuirass = new THREE.Mesh(cuirassGeo, steelArmorMat);
+            cuirass.castShadow = true;
+            torsoGroup.add(cuirass);
+
+            // Золотая окантовка воротника и нагрудного гребня
+            const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.024, 8, 18), goldTrimMat);
+            collarRing.rotation.x = Math.PI / 2;
+            collarRing.position.set(0, 0.66, 0.02);
+            torsoGroup.add(collarRing);
+
+            // Кожаный пояс и диагональный ремень через грудь
+            const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.255, 0.09, 16), leatherMat);
+            belt.scale.set(1.12, 1, 0.78);
+            belt.position.set(0, 0.12, 0);
+            torsoGroup.add(belt);
+
+            const buckle = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.016, 8, 14), goldTrimMat);
+            buckle.position.set(0, 0.12, 0.21);
+            torsoGroup.add(buckle);
+
+            const chestStrap = new THREE.Mesh(new THREE.TorusGeometry(0.285, 0.022, 8, 20), leatherMat);
+            chestStrap.scale.set(1.08, 1.15, 0.76);
+            chestStrap.rotation.set(0.25, 0.15, 0.62);
+            chestStrap.position.set(0, 0.38, 0);
+            torsoGroup.add(chestStrap);
+
+            // Передний и задний набедренный щиток (табард с золотой каймой)
+            const tabardShape = new THREE.Shape();
+            tabardShape.moveTo(-0.14, 0);
+            tabardShape.lineTo(0.14, 0);
+            tabardShape.lineTo(0.11, -0.34);
+            tabardShape.lineTo(0, -0.46);
+            tabardShape.lineTo(-0.11, -0.34);
+            tabardShape.closePath();
+            const tabardGeo = new THREE.ExtrudeGeometry(tabardShape, { depth: 0.02, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008 });
+            const frontTabard = new THREE.Mesh(tabardGeo, leatherMat);
+            frontTabard.position.set(0, 0.08, 0.19);
+            frontTabard.rotation.x = -0.08;
+            torsoGroup.add(frontTabard);
+
+            // Набедренные латные щитки (тассеты)
+            [-1, 1].forEach(side => {
+                const tasset = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.26, 8, 1, false, 0, Math.PI), darkSteelMat);
+                tasset.position.set(side * 0.23, -0.02, 0);
+                tasset.rotation.set(0, side > 0 ? 0 : Math.PI, side * -0.22);
+                tasset.castShadow = true;
+                torsoGroup.add(tasset);
+            });
+
+            // 2. СКУЛЬПТУРНЫЙ РЫЦАРСКИЙ ШЛЕМ С ЗАБРАЛОМ И ГРЕБНЕМ
+            headGroup = new THREE.Group();
+            headGroup.position.set(0, 0.72, 0.02);
+
+            const helmDome = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 14), steelArmorMat);
+            helmDome.scale.set(0.92, 1.15, 1.05);
+            helmDome.position.y = 0.16;
+            helmDome.castShadow = true;
+            headGroup.add(helmDome);
+
+            // Забрало с Т-образной прорезью для глаз
+            const visorGeo = new THREE.CylinderGeometry(0.175, 0.145, 0.22, 12, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
+            const visor = new THREE.Mesh(visorGeo, darkSteelMat);
+            visor.position.set(0, 0.12, 0.03);
+            headGroup.add(visor);
+
+            // Рельефный гребень и надбровная корона шлема
+            const crestShape = new THREE.Shape();
+            crestShape.moveTo(0, 0);
+            crestShape.quadraticCurveTo(0.08, 0.14, 0, 0.26);
+            crestShape.quadraticCurveTo(-0.16, 0.16, -0.18, 0);
+            crestShape.closePath();
+            const crestGeo = new THREE.ExtrudeGeometry(crestShape, { depth: 0.025, bevelEnabled: true, bevelSize: 0.006, bevelThickness: 0.006 });
+            const crest = new THREE.Mesh(crestGeo, goldTrimMat);
+            crest.rotation.y = Math.PI / 2;
+            crest.position.set(-0.012, 0.22, 0.08);
+            headGroup.add(crest);
+
+            torsoGroup.add(headGroup);
+
+            // 3. РАЗВЕВАЮЩИЙСЯ АЛЫЙ ПЛАЩ ЗА СПИНОЙ (деформируемая сетка ткани)
+            const capeGeo = new THREE.PlaneGeometry(0.68, 1.12, 6, 10);
+            capeGeo.translate(0, -0.56, 0);
+            capeBasePositions = new Float32Array(capeGeo.attributes.position.array);
+            capeMesh = new THREE.Mesh(capeGeo, capeMat);
+            capeMesh.position.set(0, 0.62, -0.19);
+            capeMesh.rotation.x = 0.16;
+            capeMesh.castShadow = true;
+            torsoGroup.add(capeMesh);
+
+            playerMesh.add(torsoGroup);
+
+            // 4. ФУНКЦИЯ СОЗДАНИЯ ПЛАВНОЙ ЛАТНОЙ РУКИ С НАПЛЕЧНИКОМ И ШИПАМИ
+            function createArm(side) {
+                const armRoot = new THREE.Group();
+                armRoot.position.set(side * 0.38, 1.56, 0);
+
+                // Многослойный наплечник (полдрон) с золотой окантовкой и шипами
+                const pauldron = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.18, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
+                    steelArmorMat
+                );
+                pauldron.scale.set(1.15, 1.0, 1.1);
+                pauldron.rotation.z = side * -0.35;
+                pauldron.castShadow = true;
+                armRoot.add(pauldron);
+
+                const pauldronTrim = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.016, 6, 16, Math.PI * 1.2), goldTrimMat);
+                pauldronTrim.rotation.set(Math.PI / 2, side * -0.35, 0);
+                pauldronTrim.position.y = -0.02;
+                armRoot.add(pauldronTrim);
+
+                // Два декоративных шипа на наплечнике (как на 2-м скриншоте)
+                for (let sp = 0; sp < 2; sp++) {
+                    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.13, 6), goldTrimMat);
+                    spike.position.set(side * (0.11 - sp * 0.04), 0.13 - sp * 0.04, (sp - 0.5) * 0.09);
+                    spike.rotation.z = side * -0.55;
+                    armRoot.add(spike);
+                }
+
+                // Плечо, локтевой сустав и латный наруч
+                const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.072, 0.30, 10), darkSteelMat);
+                upperArm.position.y = -0.16;
+                upperArm.castShadow = true;
+                armRoot.add(upperArm);
+
+                const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 10), steelArmorMat);
+                elbow.position.y = -0.31;
+                armRoot.add(elbow);
+
+                const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.062, 0.30, 10), steelArmorMat);
+                forearm.position.set(0, -0.45, 0.04);
+                forearm.rotation.x = -0.25;
+                forearm.castShadow = true;
+                armRoot.add(forearm);
+
+                const gauntlet = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 10), darkSteelMat);
+                gauntlet.position.set(0, -0.60, 0.08);
+                armRoot.add(gauntlet);
+
+                return armRoot;
+            }
+
+            leftArmGroup = createArm(-1);
+            playerMesh.add(leftArmGroup);
+
+            rightArmGroup = createArm(1);
+            playerMesh.add(rightArmGroup);
+
+            // 5. РУНИЧЕСКИЙ ОГНЕННО-ЗОЛОТОЙ МЕЧ В ПРАВОЙ РУКЕ
+            const swordGroup = new THREE.Group();
+            swordGroup.position.set(0, -0.60, 0.10);
+            swordGroup.rotation.x = Math.PI * 0.42;
+
+            // Навершие и рукоять
+            const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), goldTrimMat);
+            pommel.position.y = -0.14;
+            swordGroup.add(pommel);
+
+            const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.22, 8), leatherMat);
+            grip.position.y = -0.02;
+            swordGroup.add(grip);
+
+            // Изогнутая руническая гарда
+            const guard = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.022, 6, 12, Math.PI), goldTrimMat);
+            guard.rotation.z = Math.PI;
+            guard.position.y = 0.12;
+            swordGroup.add(guard);
+
+            // Скульптурный клинок через ExtrudeGeometry (пламевидная форма с остриём)
+            const bladeShape = new THREE.Shape();
+            bladeShape.moveTo(0, 0);
+            bladeShape.lineTo(0.075, 0.06);
+            bladeShape.lineTo(0.055, 0.95);
+            bladeShape.lineTo(0, 1.18);
+            bladeShape.lineTo(-0.055, 0.95);
+            bladeShape.lineTo(-0.075, 0.06);
+            bladeShape.closePath();
+
+            const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
+                depth: 0.018,
+                bevelEnabled: true,
+                bevelSegments: 2,
+                steps: 1,
+                bevelSize: 0.012,
+                bevelThickness: 0.01
+            });
+            bladeGeo.translate(0, 0.10, -0.009);
+            const bladeMesh = new THREE.Mesh(bladeGeo, fireBladeMat);
+            swordGroup.add(bladeMesh);
+
+            // Динамический оранжево-золотой свет от меча (освещает землю и доспехи как на референсах)
+            swordLight = new THREE.PointLight(0xff8c1a, 1.55, 7.5);
+            swordLight.position.set(0, 0.65, 0.08);
+            swordGroup.add(swordLight);
+
+            rightArmGroup.add(swordGroup);
+
+            // 6. ЛАТНЫЕ НОГИ С НАКОЛЕННИКАМИ И САПОГАМИ
+            function createLeg(side) {
+                const legRoot = new THREE.Group();
+                legRoot.position.set(side * 0.15, 1.02, 0);
+
+                const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.088, 0.44, 10), darkSteelMat);
+                thigh.position.y = -0.22;
+                thigh.castShadow = true;
+                legRoot.add(thigh);
+
+                const knee = new THREE.Mesh(new THREE.SphereGeometry(0.092, 10, 10), goldTrimMat);
+                knee.position.set(0, -0.45, 0.02);
+                legRoot.add(knee);
+
+                const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.068, 0.44, 10), steelArmorMat);
+                shin.position.y = -0.68;
+                shin.castShadow = true;
+                legRoot.add(shin);
+
+                // Кожаный ремешок на щиколотке
+                const ankleStrap = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.014, 6, 12), leatherMat);
+                ankleStrap.rotation.x = Math.PI / 2;
+                ankleStrap.position.y = -0.88;
+                legRoot.add(ankleStrap);
+
+                // Сабатон (латный сапог)
+                const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.24, 10), steelArmorMat);
+                boot.rotation.x = Math.PI / 2;
+                boot.position.set(0, -0.95, 0.06);
+                boot.castShadow = true;
+                legRoot.add(boot);
+
+                return legRoot;
+            }
+
+            leftLegGroup = createLeg(-1);
+            playerMesh.add(leftLegGroup);
+
+            rightLegGroup = createLeg(1);
+            playerMesh.add(rightLegGroup);
+
+            // Дуговой огненный шлейф при взмахе мечом
+            const arcGeo = new THREE.RingGeometry(1.15, 2.65, 28, 1, -Math.PI * 0.42, Math.PI * 0.84);
+            const arcMat = new THREE.MeshBasicMaterial({
+                color: 0xfb923c,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0
+            });
+            slashArcMesh = new THREE.Mesh(arcGeo, arcMat);
+            slashArcMesh.rotation.x = -Math.PI / 2;
+            slashArcMesh.rotation.z = Math.PI / 2;
+            slashArcMesh.position.y = 1.15;
+            playerMesh.add(slashArcMesh);
+
+            playerMesh.position.set(playerState.pos.x, 0, playerState.pos.z);
+            scene.add(playerMesh);
+        }
+
+        /**
+         * ============================================================================
+         * СКУЛЬПТУРНЫЙ NPC-ХРАНИТЕЛЬ У ВХОДА В КАНЬОН
+         * ============================================================================
+         */
+        function spawnKeeperNPC() {
+            const npcGroup = new THREE.Group();
+            const robeMat = new THREE.MeshStandardMaterial({ color: 0x312e81, roughness: 0.75 });
+            const trimMat = new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x0d9488, emissiveIntensity: 0.4 });
+            const beardMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.85 });
+
+            // Мантия через LatheGeometry
+            const robeProfile = [
+                new THREE.Vector2(0.0, 0.0),
+                new THREE.Vector2(0.46, 0.0),
+                new THREE.Vector2(0.34, 0.85),
+                new THREE.Vector2(0.28, 1.48),
+                new THREE.Vector2(0.12, 1.56),
+                new THREE.Vector2(0.0, 1.56)
+            ];
+            const robe = new THREE.Mesh(new THREE.LatheGeometry(robeProfile, 14), robeMat);
+            robe.castShadow = true;
+            npcGroup.add(robe);
+
+            const head = new THREE.Mesh(
+                new THREE.SphereGeometry(0.24, 14, 14),
+                new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.6 })
+            );
+            head.position.y = 1.74;
+            npcGroup.add(head);
+
+            const hood = new THREE.Mesh(
+                new THREE.SphereGeometry(0.27, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
+                robeMat
+            );
+            hood.position.set(0, 1.77, -0.03);
+            hood.rotation.x = -0.25;
+            npcGroup.add(hood);
+
+            const beard = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.58, 8), beardMat);
+            beard.position.set(0, 1.42, 0.16);
+            beard.rotation.x = -0.2;
+            npcGroup.add(beard);
+
+            // Посох с бирюзовым кристаллом
+            const staff = new THREE.Mesh(
+                new THREE.CylinderGeometry(0.03, 0.04, 2.0, 8),
+                new THREE.MeshStandardMaterial({ color: 0x5c4033 })
+            );
+            staff.position.set(0.42, 1.0, 0.15);
+            npcGroup.add(staff);
+
+            const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), trimMat);
+            orb.position.set(0.42, 2.08, 0.15);
+            npcGroup.add(orb);
+
+            // Маркер квеста
+            const marker = new THREE.Mesh(
+                new THREE.OctahedronGeometry(0.20, 0),
+                new THREE.MeshBasicMaterial({ color: 0x5eead4 })
+            );
+            marker.position.y = 2.48;
+            npcGroup.add(marker);
+
+            npcGroup.position.set(-3.8, 0, 18.5);
+            npcGroup.lookAt(0, 0, 22);
+            scene.add(npcGroup);
+
+            npcKeeper = { mesh: npcGroup, marker, x: -3.8, z: 18.5 };
+        }
+
+        /**
+         * ============================================================================
+         * РУНИЧЕСКИЕ МОНОЛИТЫ (КАК НА 2-М РЕФЕРЕНСЕ) И ПАРЯЩИЕ КРИСТАЛЛЫ
+         * ============================================================================
+         */
+        function spawnRunicMonolithsAndCrystals() {
+            const stoneMat = new THREE.MeshStandardMaterial({
+                color: 0x475569,
+                roughness: 0.85,
+                flatShading: true
+            });
+            const runeGlowMat = new THREE.MeshStandardMaterial({
+                color: 0x99f6e4,
+                emissive: 0x2dd4bf,
+                emissiveIntensity: 1.6
+            });
+
+            // Рунические камни вдоль стен (награда золотом при активации)
+            const monolithLocs = [
+                { x: -6.8, z: 12, gold: 45 },
+                { x: 6.8, z: 2, gold: 60 },
+                { x: -7.0, z: -15, gold: 75 },
+                { x: 9.2, z: -28, gold: 90 }
+            ];
+
+            monolithLocs.forEach((loc) => {
+                const group = new THREE.Group();
+
+                // Скульптурный обелиск из призмы
+                const monolith = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.65, 2.2, 6), stoneMat);
+                monolith.scale.set(1.1, 1.0, 0.55);
+                monolith.position.y = 1.1;
+                monolith.castShadow = true;
+                group.add(monolith);
+
+                // Светящаяся руна (вертикальный ствол + две ветви)
+                const runeStem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.95, 6), runeGlowMat);
+                runeStem.position.set(0, 1.15, 0.34);
+                group.add(runeStem);
+
+                const runeBranchL = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 6), runeGlowMat);
+                runeBranchL.position.set(-0.13, 1.32, 0.34);
+                runeBranchL.rotation.z = 0.65;
+                group.add(runeBranchL);
+
+                const runeBranchR = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.42, 6), runeGlowMat);
+                runeBranchR.position.set(0.13, 1.32, 0.34);
+                runeBranchR.rotation.z = -0.65;
+                group.add(runeBranchR);
+
+                const glow = new THREE.PointLight(0x2dd4bf, 1.1, 7);
+                glow.position.set(0, 1.2, 0.6);
+                group.add(glow);
+
+                group.position.set(loc.x, 0, loc.z);
+                group.lookAt(0, 0, loc.z);
+                scene.add(group);
+
+                chests.push({
+                    mesh: group,
+                    runeMat: runeGlowMat,
+                    light: glow,
+                    x: loc.x,
+                    z: loc.z,
+                    gold: loc.gold,
+                    opened: false
+                });
+            });
+
+            // Парящие кристаллы исцеления (как голубые кристаллы в центре на 2-м референсе)
+            const crystalLocs = [
+                { x: 4.2, z: 7 },
+                { x: -4.5, z: -8 },
+                { x: 6.5, z: -24 }
+            ];
+            const crystalMat = new THREE.MeshStandardMaterial({
+                color: 0x7dd3fc,
+                emissive: 0x0284c7,
+                emissiveIntensity: 0.95,
+                roughness: 0.15,
+                metalness: 0.2,
+                flatShading: true
+            });
+
+            crystalLocs.forEach((loc) => {
+                const crystalGroup = new THREE.Group();
+                const mainShard = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), crystalMat);
+                mainShard.scale.set(0.75, 1.65, 0.75);
+                crystalGroup.add(mainShard);
+
+                const sideShard = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), crystalMat);
+                sideShard.scale.set(0.7, 1.4, 0.7);
+                sideShard.position.set(0.28, -0.22, 0.15);
+                sideShard.rotation.z = -0.35;
+                crystalGroup.add(sideShard);
+
+                crystalGroup.position.set(loc.x, 1.05, loc.z);
+                scene.add(crystalGroup);
+                crystals.push({ mesh: crystalGroup, x: loc.x, z: loc.z, active: true, respawnTimer: 0 });
+            });
+        }
+
+        /**
+         * ============================================================================
+         * СКУЛЬПТУРНЫЕ НЕКУБИЧЕСКИЕ ВРАГИ (КРИСТАЛЬНЫЙ ПАУК, ТЕНЕВОЙ СТРАЖ, ДРЕВНИЙ ГОЛЕМ)
+         * ============================================================================
+         */
+        function createEnemy(type, x, z) {
+            const group = new THREE.Group();
+            let hp, maxHp, damage, speed, xpReward, goldReward, name, radius, isBoss = false;
+            const animatedLimbs = [];
+
+            if (type === 'spider') {
+                name = 'Кристальный Паук';
+                hp = maxHp = 65;
+                damage = 11;
+                speed = 4.2;
+                xpReward = 40;
+                goldReward = 18;
+                radius = 0.85;
+
+                const chitinMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 });
+                const crystalBackMat = new THREE.MeshStandardMaterial({
+                    color: 0x38bdf8,
+                    emissive: 0x0369a1,
+                    emissiveIntensity: 0.7,
+                    flatShading: true
+                });
+
+                // Брюшко и головогрудь
+                const abdomen = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 10), chitinMat);
+                abdomen.scale.set(1.0, 0.85, 1.35);
+                abdomen.position.set(0, 0.55, -0.35);
+                abdomen.castShadow = true;
+                group.add(abdomen);
+
+                // Кристаллы на спине паука
+                for (let c = 0; c < 3; c++) {
+                    const spire = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.55, 5), crystalBackMat);
+                    spire.position.set((c - 1) * 0.22, 0.95, -0.35 + (c % 2) * 0.15);
+                    spire.rotation.z = (c - 1) * -0.35;
+                    group.add(spire);
+                }
+
+                const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 10), chitinMat);
+                head.position.set(0, 0.5, 0.35);
+                group.add(head);
+
+                // 6 суставчатых лап
+                for (let side of [-1, 1]) {
+                    for (let i = 0; i < 3; i++) {
+                        const legPivot = new THREE.Group();
+                        legPivot.position.set(side * 0.32, 0.48, (i - 1) * 0.32);
+
+                        const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.55, 6), chitinMat);
+                        upper.position.set(side * 0.22, 0.15, 0);
+                        upper.rotation.z = side * 0.9;
+                        legPivot.add(upper);
+
+                        const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.02, 0.65, 6), chitinMat);
+                        lower.position.set(side * 0.48, -0.15, 0);
+                        lower.rotation.z = side * -0.25;
+                        legPivot.add(lower);
+
+                        group.add(legPivot);
+                        animatedLimbs.push({ pivot: legPivot, phase: i * 1.4 + (side > 0 ? 0 : Math.PI) });
+                    }
+                }
+            } else if (type === 'knight') {
+                name = 'Теневой Страж';
+                hp = maxHp = 120;
+                damage = 19;
+                speed = 4.7;
+                xpReward = 70;
+                goldReward = 35;
+                radius = 0.85;
+
+                const darkPlateMat = new THREE.MeshStandardMaterial({ color: 0x312e81, metalness: 0.75, roughness: 0.3 });
+                const crimsonGlowMat = new THREE.MeshStandardMaterial({
+                    color: 0xf43f5e,
+                    emissive: 0xe11d48,
+                    emissiveIntensity: 1.1
+                });
+
+                // Кираса
+                const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.22, 0.85, 12), darkPlateMat);
+                torso.scale.set(1.15, 1, 0.78);
+                torso.position.y = 1.15;
+                torso.castShadow = true;
+                group.add(torso);
+
+                // Рогатый шлем
+                const helm = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), darkPlateMat);
+                helm.position.y = 1.76;
+                group.add(helm);
+
+                [-1, 1].forEach(s => {
+                    const horn = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.35, 6), crimsonGlowMat);
+                    horn.position.set(s * 0.18, 1.92, 0.05);
+                    horn.rotation.z = s * -0.45;
+                    group.add(horn);
+
+                    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.065, 0.78, 8), darkPlateMat);
+                    leg.position.set(s * 0.15, 0.39, 0);
+                    leg.castShadow = true;
+                    group.add(leg);
+                    animatedLimbs.push({ pivot: leg, phase: s > 0 ? 0 : Math.PI, isLeg: true });
+                });
+
+                // Тёмный клинок
+                const blade = new THREE.Mesh(new THREE.ConeGeometry(0.08, 1.15, 4), crimsonGlowMat);
+                blade.rotation.x = Math.PI / 2;
+                blade.position.set(0.45, 0.95, 0.55);
+                group.add(blade);
+            } else if (type === 'boss') {
+                name = '👑 Древний Кристальный Страж';
+                hp = maxHp = 520;
+                damage = 35;
+                speed = 3.8;
+                xpReward = 350;
+                goldReward = 240;
+                radius = 1.85;
+                isBoss = true;
+
+                const ancientRockMat = new THREE.MeshStandardMaterial({
+                    color: 0x334155,
+                    roughness: 0.8,
+                    metalness: 0.25,
+                    flatShading: true
+                });
+                const coreCrystalMat = new THREE.MeshStandardMaterial({
+                    color: 0xf97316,
+                    emissive: 0xea580c,
+                    emissiveIntensity: 1.2,
+                    flatShading: true
+                });
+
+                // Монолитный торс из гранёного камня
+                const torso = new THREE.Mesh(new THREE.IcosahedronGeometry(1.55, 1), ancientRockMat);
+                torso.scale.set(1.15, 1.25, 0.85);
+                torso.position.y = 2.2;
+                torso.castShadow = true;
+                group.add(torso);
+
+                // Пылающее кристальное сердце в груди
+                const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), coreCrystalMat);
+                heart.position.set(0, 2.25, 1.15);
+                group.add(heart);
+
+                // Корона кристаллов на плечах и голове
+                const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 0), ancientRockMat);
+                head.position.y = 3.85;
+                group.add(head);
+
+                [-1, 1].forEach(s => {
+                    const shoulderCrystal = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.3, 5), coreCrystalMat);
+                    shoulderCrystal.position.set(s * 1.45, 3.35, 0);
+                    shoulderCrystal.rotation.z = s * -0.45;
+                    group.add(shoulderCrystal);
+
+                    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.32, 2.2, 7), ancientRockMat);
+                    arm.position.set(s * 1.85, 1.85, 0.25);
+                    arm.rotation.x = -0.25;
+                    arm.castShadow = true;
+                    group.add(arm);
+                });
+            }
+
+            group.position.set(x, 0, z);
+            scene.add(group);
+
+            const hpEl = document.createElement('div');
+            hpEl.className = 'enemy-hp-container' + (isBoss ? ' boss-hp' : '');
+            hpEl.innerHTML = `
+                <div class="enemy-name">${name}</div>
+                <div class="enemy-hp-bar-bg"><div class="enemy-hp-bar-fill"></div></div>
+            `;
+            document.getElementById('world-ui-layer').appendChild(hpEl);
+
+            return {
+                type, name, mesh: group, hpEl, animatedLimbs,
+                hpFill: hpEl.querySelector('.enemy-hp-bar-fill'),
+                hp, maxHp, damage, speed, xpReward, goldReward, radius, isBoss,
+                x, z, spawnX: x, spawnZ: z,
+                attackTimer: 0,
+                knockbackX: 0,
+                knockbackZ: 0
+            };
+        }
+
+        function spawnCanyonEnemies() {
+            enemies.push(createEnemy('spider', 4.5, 8));
+            enemies.push(createEnemy('spider', -5.2, 1));
+            enemies.push(createEnemy('spider', 5.5, -7));
+            enemies.push(createEnemy('knight', -5.0, -14));
+            enemies.push(createEnemy('knight', 4.8, -21));
+            enemies.push(createEnemy('knight', -3.5, -27));
+            enemies.push(createEnemy('boss', 0, -39));
+        }
+
+        /**
+         * ============================================================================
+         * БОЕВАЯ СИСТЕМА, КОМБО-УДАРЫ И ВЗАИМОДЕЙСТВИЕ
+         * ============================================================================
+         */
+        function triggerAttack() {
+            if (!gameStarted || isPaused || isDead) return;
+            if (playerState.attackCooldown > 0) return;
+
+            playerState.comboStep = (playerState.comboStep % 2) + 1;
+            playerState.comboResetTimer = 1.1;
+            playerState.attackCooldown = 0.38;
+            playerState.swingAnimTimer = 0.26;
+            sfx.swordSwing(playerState.comboStep);
+
+            const range = 3.45;
+            const comboMult = playerState.comboStep === 2 ? 1.22 : 1.0;
+            const damage = Math.round((playerState.baseDamage + (playerState.swordLevel - 1) * 12 + (playerState.level - 1) * 6) * comboMult);
+            const forwardX = Math.sin(playerState.rotY);
+            const forwardZ = Math.cos(playerState.rotY);
+
+            // Огненные искры при взмахе рунического клинка
+            spawnBurstParticles(
+                playerState.pos.x + forwardX * 1.4,
+                1.2,
+                playerState.pos.z + forwardZ * 1.4,
+                0xfb923c,
+                7
+            );
+
+            let hitAny = false;
+            enemies.forEach((enemy) => {
+                const dx = enemy.x - playerState.pos.x;
+                const dz = enemy.z - playerState.pos.z;
+                const dist = Math.hypot(dx, dz);
+
+                if (dist <= range + enemy.radius) {
+                    const dirX = dx / (dist || 1);
+                    const dirZ = dz / (dist || 1);
+                    const dot = forwardX * dirX + forwardZ * dirZ;
+                    if (dot > 0.22 || dist < 1.7) {
+                        damageEnemy(enemy, damage, dirX * 7.5, dirZ * 7.5);
+                        hitAny = true;
+                    }
+                }
+            });
+
+            if (hitAny) {
+                sfx.hitEnemy();
+                screenShake = 0.18;
+            }
+        }
+
+        function triggerWhirlwind() {
+            if (!gameStarted || isPaused || isDead) return;
+            if (playerState.whirlwindCooldown > 0) return;
+            if (playerState.stamina < 30) {
+                showToast("Недостаточно выносливости!");
+                return;
+            }
+
+            playerState.stamina -= 30;
+            playerState.whirlwindCooldown = 4.0;
+            playerState.whirlwindAnimTimer = 0.42;
+            sfx.whirlwind();
+            screenShake = 0.28;
+
+            const damage = Math.round((playerState.baseDamage + (playerState.swordLevel - 1) * 12) * 1.5);
+            const radius = 4.8;
+
+            spawnBurstParticles(playerState.pos.x, 1.1, playerState.pos.z, 0xfb923c, 26);
+
+            enemies.forEach((enemy) => {
+                const dx = enemy.x - playerState.pos.x;
+                const dz = enemy.z - playerState.pos.z;
+                const dist = Math.hypot(dx, dz);
+                if (dist <= radius + enemy.radius) {
+                    const dirX = dx / (dist || 1);
+                    const dirZ = dz / (dist || 1);
+                    damageEnemy(enemy, damage, dirX * 11.5, dirZ * 11.5);
+                }
+            });
+        }
+
+        function triggerHeal() {
+            if (!gameStarted || isPaused || isDead) return;
+            if (playerState.healCooldown > 0) return;
+            if (playerState.potions <= 0) {
+                showToast("Эликсиры закончились!");
+                return;
+            }
+            if (playerState.hp >= playerState.maxHp) {
+                showToast("Здоровье уже полное!");
+                return;
+            }
+
+            playerState.potions--;
+            playerState.healCooldown = 2.0;
+            const healAmount = Math.round(playerState.maxHp * 0.6);
+            playerState.hp = Math.min(playerState.maxHp, playerState.hp + healAmount);
+
+            sfx.heal();
+            spawnFloatingText(playerState.pos.x, 2.3, playerState.pos.z, `+${healAmount} HP`, '#4ade80');
+            spawnBurstParticles(playerState.pos.x, 1.2, playerState.pos.z, 0x2dd4bf, 16);
+            updateHUD();
+        }
+
+        function triggerDash() {
+            if (!gameStarted || isPaused || isDead) return;
+            if (playerState.dashCooldown > 0) return;
+            if (playerState.stamina < 20) return;
+
+            playerState.stamina -= 20;
+            playerState.dashCooldown = 1.5;
+            playerState.dashTimer = 0.22;
+            sfx.swordSwing(2);
+            spawnBurstParticles(playerState.pos.x, 0.6, playerState.pos.z, 0xfde047, 12);
+        }
+
+        function damageEnemy(enemy, amount, kbX, kbZ) {
+            enemy.hp -= amount;
+            enemy.knockbackX = kbX;
+            enemy.knockbackZ = kbZ;
+
+            spawnFloatingText(enemy.x, enemy.isBoss ? 4.1 : 2.1, enemy.z, `-${amount}`, '#fde047');
+            spawnBurstParticles(enemy.x, 1.1, enemy.z, 0xf97316, 9);
+
+            if (enemy.hp <= 0) {
+                killEnemy(enemy);
+            }
+        }
+
+        function killEnemy(enemy) {
+            scene.remove(enemy.mesh);
+            enemy.hpEl.remove();
+            enemies = enemies.filter(e => e !== enemy);
+
+            playerState.gold += enemy.goldReward;
+            gainXP(enemy.xpReward);
+            sfx.coin();
+
+            spawnFloatingText(enemy.x, 2.3, enemy.z, `+${enemy.goldReward} 🪙  +${enemy.xpReward} XP`, '#fbbf24');
+
+            if (enemy.isBoss) {
+                questState.bossKilled = true;
+                showToast("КРИСТАЛЬНЫЙ СТРАЖ ПОВЕРЖЕН!");
+            } else {
+                questState.monstersKilled++;
+            }
+            updateQuestUI();
+
+            if (!enemy.isBoss) {
+                setTimeout(() => {
+                    if (!isDead) {
+                        enemies.push(createEnemy(enemy.type, enemy.spawnX, enemy.spawnZ));
+                    }
+                }, 18000);
+            }
+        }
+
+        function gainXP(amount) {
+            playerState.xp += amount;
+            while (playerState.xp >= playerState.maxXp) {
+                playerState.xp -= playerState.maxXp;
+                playerState.level++;
+                playerState.maxXp = Math.round(playerState.maxXp * 1.35);
+                playerState.maxHp += 25;
+                playerState.hp = playerState.maxHp;
+                playerState.stamina = playerState.maxStamina;
+
+                sfx.levelUp();
+                showToast(`НОВЫЙ УРОВЕНЬ: ${playerState.level}!`);
+                spawnBurstParticles(playerState.pos.x, 1.3, playerState.pos.z, 0xfbbf24, 30);
+            }
+            updateHUD();
+        }
+
+        function handleInteract() {
+            if (!gameStarted || isPaused || isDead) return;
+
+            if (npcKeeper && Math.hypot(playerState.pos.x - npcKeeper.x, playerState.pos.z - npcKeeper.z) < 3.4) {
+                openKeeperDialog();
+                return;
+            }
+
+            for (let mono of chests) {
+                if (!mono.opened && Math.hypot(playerState.pos.x - mono.x, playerState.pos.z - mono.z) < 2.9) {
+                    mono.opened = true;
+                    mono.light.intensity = 0;
+                    mono.runeMat.emissiveIntensity = 0.05;
+                    playerState.gold += mono.gold;
+                    sfx.coin();
+                    spawnFloatingText(mono.x, 2.2, mono.z, `Руна: +${mono.gold} 🪙`, '#5eead4');
+                    spawnBurstParticles(mono.x, 1.3, mono.z, 0x2dd4bf, 18);
+                    updateHUD();
+                    return;
+                }
+            }
+
+            for (let cr of crystals) {
+                if (cr.active && Math.hypot(playerState.pos.x - cr.x, playerState.pos.z - cr.z) < 2.7) {
+                    cr.active = false;
+                    cr.mesh.visible = false;
+                    cr.respawnTimer = 20;
+                    const heal = Math.round(playerState.maxHp * 0.5);
+                    playerState.hp = Math.min(playerState.maxHp, playerState.hp + heal);
+                    playerState.stamina = playerState.maxStamina;
+                    sfx.heal();
+                    spawnFloatingText(cr.x, 1.8, cr.z, `Кристалл: +${heal} HP`, '#38bdf8');
+                    updateHUD();
+                    return;
+                }
+            }
+        }
+
+        /**
+         * ============================================================================
+         * ДИАЛОГИ, КВЕСТЫ И КУЗНИЦА
+         * ============================================================================
+         */
+        function openKeeperDialog() {
+            const box = document.getElementById('dialog-box');
+            const textEl = document.getElementById('dialog-text');
+            const btnEl = document.getElementById('dialog-btn');
+
+            if (!questState.accepted) {
+                questState.accepted = true;
+                textEl.innerHTML = "Свет твоего рунического клинка озарил Кристальный Каньон! В глубине пещеры пробудился <b>Древний Кристальный Страж</b>.<br>Уничтожь <b>5 порождений тьмы</b> и сокруши <b>Стража</b> в северном зале!";
+                btnEl.innerText = "Принять вызов";
+                updateQuestUI();
+            } else if (questState.monstersKilled >= questState.monstersRequired && questState.bossKilled && !questState.completed) {
+                questState.completed = true;
+                playerState.gold += 350;
+                gainXP(280);
+                sfx.levelUp();
+                textEl.innerHTML = "Великая победа! Кристальный Каньон очищен от скверны. Прими награду ордена: <b>350 золотых</b>!";
+                btnEl.innerText = "Получить награду";
+                updateQuestUI();
+            } else if (questState.completed) {
+                textEl.innerHTML = "Твоя слава гремит под сводами Эльдории, рыцарь! Можешь продолжать закалять оружие в кузнице [C].";
+                btnEl.innerText = "До встречи";
+            } else {
+                textEl.innerHTML = `Испытание продолжается.<br>Повержено врагов: <b>${Math.min(questState.monstersKilled, questState.monstersRequired)}/${questState.monstersRequired}</b>. Кристальный Страж: <b>${questState.bossKilled ? 'Повержен' : 'В северном зале'}</b>.`;
+                btnEl.innerText = "Вперёд";
+            }
+
+            box.style.display = 'block';
+        }
+
+        function closeDialog() {
+            document.getElementById('dialog-box').style.display = 'none';
+        }
+
+        function updateQuestUI() {
+            const container = document.getElementById('quest-objectives');
+            if (!questState.accepted) {
+                container.innerHTML = `<div class="quest-obj">Поговорить с Хранителем</div>`;
+                return;
+            }
+            if (questState.completed) {
+                container.innerHTML = `<div class="quest-obj completed">✓ Кристальный Каньон спасён!</div>`;
+                return;
+            }
+
+            const mDone = questState.monstersKilled >= questState.monstersRequired;
+            const bDone = questState.bossKilled;
+
+            let html = `
+                <div class="quest-obj ${mDone ? 'completed' : ''}">
+                    <span>Очистить каньон</span>
+                    <span>${Math.min(questState.monstersKilled, questState.monstersRequired)}/${questState.monstersRequired}</span>
+                </div>
+                <div class="quest-obj ${bDone ? 'completed' : ''}">
+                    <span>Кристальный Страж</span>
+                    <span>${bDone ? '1/1' : '0/1'}</span>
+                </div>
+            `;
+            if (mDone && bDone) {
+                html += `<div class="quest-obj" style="color:#5eead4; font-weight:700; margin-top:4px;">★ Вернуться к Хранителю!</div>`;
+            }
+            container.innerHTML = html;
+        }
+
+        function toggleCharacterMenu() {
+            if (!gameStarted || isDead) return;
+            const menu = document.getElementById('char-menu');
+            const isOpening = menu.style.display === 'none';
+            menu.style.display = isOpening ? 'flex' : 'none';
+            isPaused = isOpening;
+            if (isOpening) updateUpgradeMenuUI();
+        }
+
+        function updateUpgradeMenuUI() {
+            document.getElementById('menu-gold').innerText = playerState.gold;
+            document.getElementById('upg-sword-lvl').innerText = playerState.swordLevel;
+            document.getElementById('upg-sword-dmg').innerText = playerState.baseDamage + (playerState.swordLevel - 1) * 12 + (playerState.level - 1) * 6;
+            document.getElementById('btn-upg-sword').innerText = `${playerState.swordLevel * 50} 🪙`;
+
+            document.getElementById('upg-armor-lvl').innerText = playerState.armorLevel;
+            document.getElementById('upg-armor-hp').innerText = playerState.maxHp;
+            document.getElementById('btn-upg-armor').innerText = `${playerState.armorLevel * 50} 🪙`;
+
+            document.getElementById('upg-potions').innerText = playerState.potions;
+        }
+
+        function upgradeSword() {
+            const cost = playerState.swordLevel * 50;
+            if (playerState.gold < cost) {
+                showToast("Недостаточно золота!");
+                return;
+            }
+            playerState.gold -= cost;
+            playerState.swordLevel++;
+            swordLight.intensity = Math.min(2.6, 1.55 + playerState.swordLevel * 0.2);
+            sfx.levelUp();
+            updateUpgradeMenuUI();
+            updateHUD();
+        }
+
+        function upgradeArmor() {
+            const cost = playerState.armorLevel * 50;
+            if (playerState.gold < cost) {
+                showToast("Недостаточно золота!");
+                return;
+            }
+            playerState.gold -= cost;
+            playerState.armorLevel++;
+            playerState.maxHp += 35;
+            playerState.hp = playerState.maxHp;
+            sfx.levelUp();
+            updateUpgradeMenuUI();
+            updateHUD();
+        }
+
+        function buyPotion() {
+            if (playerState.gold < 30) {
+                showToast("Недостаточно золота!");
+                return;
+            }
+            playerState.gold -= 30;
+            playerState.potions++;
+            sfx.coin();
+            updateUpgradeMenuUI();
+            updateHUD();
+        }
+
+        /**
+         * ============================================================================
+         * ЧАСТИЦЫ И ВСПЛЫВАЮЩИЙ ТЕКСТ
+         * ============================================================================
+         */
+        function spawnBurstParticles(x, y, z, colorHex, count) {
+            const geo = new THREE.OctahedronGeometry(0.11, 0);
+            const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+            for (let i = 0; i < count; i++) {
+                const mesh = new THREE.Mesh(geo, mat);
+                mesh.position.set(x, y, z);
+                scene.add(mesh);
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 2 + Math.random() * 5;
+                particles.push({
+                    mesh,
+                    vx: Math.cos(angle) * speed,
+                    vy: 2.2 + Math.random() * 4.5,
+                    vz: Math.sin(angle) * speed,
+                    life: 0.42 + Math.random() * 0.25
+                });
+            }
+        }
+
+        function spawnFloatingText(x, y, z, text, color) {
+            const screenPos = projectToScreen(x, y, z);
+            if (!screenPos.visible) return;
+
+            const el = document.createElement('div');
+            el.className = 'floating-text';
+            el.style.left = `${screenPos.x}px`;
+            el.style.top = `${screenPos.y}px`;
+            el.style.color = color;
+            el.innerText = text;
+            document.getElementById('world-ui-layer').appendChild(el);
+
+            setTimeout(() => el.remove(), 950);
+        }
+
+        function projectToScreen(x, y, z) {
+            const vec = new THREE.Vector3(x, y, z);
+            vec.project(camera);
+            return {
+                x: (vec.x * 0.5 + 0.5) * window.innerWidth,
+                y: (-vec.y * 0.5 + 0.5) * window.innerHeight,
+                visible: vec.z < 1
+            };
+        }
+
+        function showToast(msg) {
+            const banner = document.getElementById('toast-banner');
+            banner.innerText = msg;
+            banner.style.opacity = '1';
+            clearTimeout(banner._timer);
+            banner._timer = setTimeout(() => {
+                banner.style.opacity = '0';
+            }, 2400);
+        }
+
+        /**
+         * ============================================================================
+         * ГЛАВНЫЙ ЦИКЛ СИМУЛЯЦИИ, АНИМАЦИЯ ПЛАЩА И СКЕЛЕТА РЫЦАРЯ
+         * ============================================================================
+         */
+        function updateGame(dt) {
+            const elapsed = clock.getElapsedTime();
+
+            playerState.attackCooldown = Math.max(0, playerState.attackCooldown - dt);
+            playerState.comboResetTimer = Math.max(0, playerState.comboResetTimer - dt);
+            if (playerState.comboResetTimer <= 0) playerState.comboStep = 0;
+
+            playerState.whirlwindCooldown = Math.max(0, playerState.whirlwindCooldown - dt);
+            playerState.healCooldown = Math.max(0, playerState.healCooldown - dt);
+            playerState.dashCooldown = Math.max(0, playerState.dashCooldown - dt);
+            playerState.stamina = Math.min(playerState.maxStamina, playerState.stamina + 19 * dt);
+
+            if (keys['KeyQ']) cameraYaw += 2.2 * dt;
+            if (keys['KeyE']) cameraYaw -= 2.2 * dt;
+
+            let moveForward = 0;
+            let moveRight = 0;
+            if (keys['KeyW'] || keys['ArrowUp']) moveForward += 1;
+            if (keys['KeyS'] || keys['ArrowDown']) moveForward -= 1;
+            if (keys['KeyD'] || keys['ArrowRight']) moveRight += 1;
+            if (keys['KeyA'] || keys['ArrowLeft']) moveRight -= 1;
+
+            if (Math.hypot(joystickVector.x, joystickVector.z) > 0.1) {
+                moveRight = joystickVector.x;
+                moveForward = -joystickVector.z;
+            }
+
+            let inputLen = Math.hypot(moveForward, moveRight);
+            if (inputLen > 0) {
+                moveForward /= inputLen;
+                moveRight /= inputLen;
+
+                const sinY = Math.sin(cameraYaw);
+                const cosY = Math.cos(cameraYaw);
+                const worldX = -sinY * moveForward + cosY * moveRight;
+                const worldZ = -cosY * moveForward - sinY * moveRight;
+
+                let currentSpeed = playerState.speed;
+                if (playerState.dashTimer > 0) {
+                    currentSpeed *= 2.45;
+                    playerState.dashTimer -= dt;
+                }
+
+                let nextX = playerState.pos.x + worldX * currentSpeed * dt;
+                let nextZ = playerState.pos.z + worldZ * currentSpeed * dt;
+
+                // Ограничение границами каньона
+                nextX = Math.max(-13.5, Math.min(13.5, nextX));
+                nextZ = Math.max(-44, Math.min(26, nextZ));
+
+                for (let obs of obstacles) {
+                    const dx = nextX - obs.x;
+                    const dz = nextZ - obs.z;
+                    const d = Math.hypot(dx, dz);
+                    const minD = obs.radius + 0.55;
+                    if (d < minD && d > 0.001) {
+                        nextX = obs.x + (dx / d) * minD;
+                        nextZ = obs.z + (dz / d) * minD;
+                    }
+                }
+
+                playerState.pos.x = nextX;
+                playerState.pos.z = nextZ;
+                playerState.currentSpeedRatio = Math.min(1, currentSpeed / playerState.speed);
+
+                const targetRot = Math.atan2(worldX, worldZ);
+                let diff = targetRot - playerState.rotY;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                playerState.rotY += diff * Math.min(1, 14 * dt);
+
+                // Плавная скелетная анимация бега рыцаря
+                playerState.walkPhase += dt * 13.5;
+                leftLegGroup.rotation.x = Math.sin(playerState.walkPhase) * 0.68;
+                rightLegGroup.rotation.x = -Math.sin(playerState.walkPhase) * 0.68;
+                leftArmGroup.rotation.x = -Math.sin(playerState.walkPhase) * 0.35;
+                torsoGroup.position.y = 1.02 + Math.abs(Math.cos(playerState.walkPhase)) * 0.045;
+                torsoGroup.rotation.x = 0.08;
+            } else {
+                playerState.currentSpeedRatio *= 0.85;
+                leftLegGroup.rotation.x *= 0.82;
+                rightLegGroup.rotation.x *= 0.82;
+                leftArmGroup.rotation.x *= 0.82;
+                torsoGroup.position.y = 1.02 + Math.sin(elapsed * 2.5) * 0.015;
+                torsoGroup.rotation.x *= 0.85;
+            }
+
+            // Физическая симуляция волн алого плаща за спиной
+            if (capeMesh && capeBasePositions) {
+                const pos = capeMesh.geometry.attributes.position;
+                const runLift = playerState.currentSpeedRatio * 0.45 + (playerState.dashTimer > 0 ? 0.35 : 0);
+                capeMesh.rotation.x = 0.16 + runLift;
+
+                for (let i = 0; i < pos.count; i++) {
+                    const bx = capeBasePositions[i * 3];
+                    const by = capeBasePositions[i * 3 + 1];
+                    const bz = capeBasePositions[i * 3 + 2];
+                    const distFactor = Math.abs(by) / 1.12; // 0 у плеч, 1 у нижнего края
+                    const wave = Math.sin(elapsed * (5.5 + playerState.currentSpeedRatio * 7) - distFactor * 4.2 + bx * 3.5) * 0.09 * distFactor;
+                    pos.setZ(i, bz + wave - runLift * 0.25 * distFactor);
+                }
+                pos.needsUpdate = true;
+            }
+
+            // Анимация комбо-ударов и огненного вихря
+            if (playerState.whirlwindAnimTimer > 0) {
+                playerState.whirlwindAnimTimer -= dt;
+                playerMesh.rotation.y += dt * 25;
+                rightArmGroup.rotation.x = -Math.PI * 0.48;
+                slashArcMesh.material.opacity = 0.78;
+            } else {
+                playerMesh.rotation.y = playerState.rotY;
+                if (playerState.swingAnimTimer > 0) {
+                    playerState.swingAnimTimer -= dt;
+                    const progress = 1 - (playerState.swingAnimTimer / 0.26);
+                    const dirSign = playerState.comboStep === 2 ? -1 : 1;
+                    rightArmGroup.rotation.x = -Math.PI * 0.35 + Math.sin(progress * Math.PI) * 1.45;
+                    rightArmGroup.rotation.z = dirSign * Math.cos(progress * Math.PI) * 0.65;
+                    slashArcMesh.material.opacity = Math.sin(progress * Math.PI) * 0.68;
+                } else {
+                    rightArmGroup.rotation.x = -0.18 + Math.sin(elapsed * 2.5) * 0.04;
+                    rightArmGroup.rotation.z = 0;
+                    slashArcMesh.material.opacity = 0;
+                }
+            }
+
+            // Мерцание рунического меча
+            if (swordLight) {
+                swordLight.intensity = 1.45 + Math.sin(elapsed * 9) * 0.2;
+            }
+
+            playerMesh.position.set(playerState.pos.x, 0, playerState.pos.z);
+
+            // Мерцание биолюминесцентных грибов
+            ambientLights.forEach(item => {
+                item.light.intensity = item.baseIntensity + Math.sin(elapsed * 2.8 + item.phase) * 0.18;
+            });
+
+            // Анимация маркера NPC и парящих кристаллов
+            if (npcKeeper) {
+                npcKeeper.marker.rotation.y = elapsed * 2.5;
+                npcKeeper.marker.position.y = 2.48 + Math.sin(elapsed * 4) * 0.1;
+            }
+            crystals.forEach(cr => {
+                if (cr.active) {
+                    cr.mesh.rotation.y = elapsed * 1.8;
+                    cr.mesh.position.y = 1.05 + Math.sin(elapsed * 3) * 0.16;
+                } else {
+                    cr.respawnTimer -= dt;
+                    if (cr.respawnTimer <= 0) {
+                        cr.active = true;
+                        cr.mesh.visible = true;
+                    }
+                }
+            });
+
+            // Проверка интерактивных объектов рядом
+            let promptText = null;
+            if (npcKeeper && Math.hypot(playerState.pos.x - npcKeeper.x, playerState.pos.z - npcKeeper.z) < 3.4) {
+                promptText = "Нажмите [F] или ✋, чтобы поговорить с Хранителем";
+            } else {
+                for (let mono of chests) {
+                    if (!mono.opened && Math.hypot(playerState.pos.x - mono.x, playerState.pos.z - mono.z) < 2.9) {
+                        promptText = "Нажмите [F] или ✋, чтобы активировать рунический монолит";
+                        break;
+                    }
+                }
+                if (!promptText) {
+                    for (let cr of crystals) {
+                        if (cr.active && Math.hypot(playerState.pos.x - cr.x, playerState.pos.z - cr.z) < 2.7) {
+                            promptText = "Нажмите [F] или ✋, чтобы поглотить кристалл энергии";
+                            break;
+                        }
+                    }
+                }
+            }
+            const promptEl = document.getElementById('interact-prompt');
+            const mobInteractBtn = document.getElementById('mob-btn-interact');
+            if (promptText) {
+                promptEl.innerText = promptText;
+                promptEl.style.display = 'block';
+                if (mobInteractBtn) mobInteractBtn.style.display = 'flex';
+            } else {
+                promptEl.style.display = 'none';
+                if (mob
